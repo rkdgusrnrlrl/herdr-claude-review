@@ -13,7 +13,8 @@ Claude Code를 별도 pane으로 띄워 리뷰를 받고 그 결과를 다시 �
 prefix+a
   └─ herdr: plugin action rkdgusrnrlrl.claude-review.review 실행 (review.py)
        ├─ find_target_agent()   포커스 pane 또는 같은 탭의 대상 agent (TARGET_KINDS)
-       ├─ git_root()            대상 agent 작업 폴더 → worktree 루트
+       ├─ request_brief()       작성 agent에게 브리핑 요청 → pane에서 블록 추출, 대화는 파일로 저장
+       ├─ brief_worktree()      브리핑의 worktree 경로 검증, 실패 시 프로세스 폴더의 git 루트
        ├─ ensure_reviewer()     리뷰 pane 생성/재사용/교체 + claude 실행
        ├─ wait_until_ready()    신뢰 확인 등 사용자 응답 대기
        ├─ agent prompt --wait   리뷰 요청, 완료까지 대기
@@ -32,6 +33,7 @@ herdr 플러그인은 별도 SDK가 없고 **herdr CLI 전체가 API**다. 스�
 | 리뷰 요청/대기 | `agent prompt <name> <text> --wait --timeout <ms>` |
 | 준비 대기 | `agent wait <name> --until idle --until done` |
 | 결과 전달 | `agent prompt <target-pane> <text>` |
+| 브리핑 요청 / 대화 읽기 | `agent prompt <target-pane> <brief> --wait`, `agent read <target-pane> --source recent-unwrapped --lines 2000` |
 | 알림 | `notification show <title> --body ... --sound ...` |
 | 교체 시 정리 | `pane close <id>` |
 
@@ -63,6 +65,11 @@ herdr 플러그인은 별도 SDK가 없고 **herdr CLI 전체가 API**다. 스�
 | 대상 = `cursor`, `codex`, `opencode` | 대상 판별만 agent 종류에 의존하고, 나머지(`agent prompt/wait`, 상태값, `foreground_cwd`)는 herdr 공통 API라 그대로 동작 |
 | **Claude Code는 대상에서 제외** | 리뷰어가 Claude Code pane이라 포함하면 리뷰 pane에서 키를 눌렀을 때 자기 자신을 대상으로 잡음. 같은 모델끼리 리뷰하는 한계도 있음. 넣으려면 `review-` 이름의 리뷰어 제외 처리 필요 |
 | 플러그인 ID `rkdgusrnrlrl.claude-review` | GitHub 사용자명 기반. 처음엔 로컬 폴더명을 딴 `helper.claude-review`였음 |
+| **목표 달성 확인 = 짧은 브리핑 + 원본 대화는 필요할 때만** | 대화 전체를 리뷰어에게 주면(Cursor 374줄 ≈ 8~10k 토큰) 리뷰 pane 재사용으로 매번 누적된다. 작성 agent에게 물어보기만 하면 agent의 해석이라 원래 요청과 어긋날 수 있다. 절충: 요청 원문을 인용한 20줄 브리핑만 넘기고(≈200~500 토큰), 대화는 파일로 두고 리뷰어가 필요할 때만 검색 |
+| 브리핑은 채팅 응답으로 받아 pane에서 추출 | 파일로 쓰게 하면 Cursor/Codex/opencode 샌드박스에서 작업 폴더 밖 쓰기 권한 문제가 생김 |
+| `brief-id` nonce + 템플릿 자리표시자 검사 | pane에는 프롬프트 템플릿(같은 표시 포함)과 이전 실행의 브리핑도 남아 있음. 이번 nonce가 있고 자리표시자가 없는 블록만 채택 |
+| worktree는 경로 파싱 대신 `git worktree list`와 대조 | TUI가 긴 경로를 강제 줄바꿈함. 필드의 공백을 모두 지운 문자열에 알려진 worktree 경로가 들어 있는지로 판단, 가장 긴 것 채택 |
+| 확인 불가 + 지적 없음 = LGTM | 작성 agent에게 보내도 반영할 것이 없음 |
 | **herdr 마켓플레이스 비노출** | 마켓플레이스는 GitHub 토픽 `herdr-plugin`이 달린 공개 저장소를 30분마다 자동 수집한다. 당분간 노출하지 않기 위해 이 토픽을 달지 않는다. `herdr plugin install rkdgusrnrlrl/herdr-claude-review`로 직접 설치는 가능 |
 
 ## 테스트
@@ -81,6 +88,9 @@ scratch 저장소에 Cursor / Codex / opencode / Claude Code를 실제로 띄워
 | Codex 대상 | 리뷰 전달 성공, Codex가 리뷰 내용 수신 확인 (이후 응답은 Codex 자체 모델 설정 오류로 실패, 플러그인과 무관) |
 | opencode 대상 | 리뷰 전달 → opencode가 `eval`을 `ast.literal_eval` + `with open`으로 수정 |
 | Claude pane에서 실행 | "리뷰 대상 agent(cursor, codex, opencode)를 찾지 못했어"로 중단 |
+| 목표 확인: agent 프로세스는 main, 작업은 별도 worktree, 요청한 두 함수 중 하나를 일부러 삭제 (Cursor) | 브리핑으로 worktree를 찾아 그곳에서 리뷰. "부분 달성, subtract 누락, 브리핑의 '남은 것: 없음'은 실제와 다름" 지적 |
+| 같은 시나리오 (opencode) | 1차: 경로가 줄바꿈되고 옆 패널 글자가 섞여 worktree 판별 실패 → 수정 후 동일하게 부분 달성 판정, 요청하지 않은 `__pycache__`까지 지적 |
+| 브리핑 실패 (Codex, 모델 설정 오류로 응답 못함) | 대화 기록으로 대체 → 요청을 못 찾아 "확인 불가" + 지적 없음 → LGTM, 전송 안 함 |
 
 **아직 검증하지 못한 것**: 실제로 `prefix+a`를 눌러 herdr가 액션을 실행하는 경로.
 문제가 생기면 `herdr plugin log list --plugin rkdgusrnrlrl.claude-review`부터 확인.
@@ -101,12 +111,19 @@ scratch 저장소에 Cursor / Codex / opencode / Claude Code를 실제로 띄워
 5. **reviewer 재사용 시 worktree 불일치**
    같은 pane에서 Cursor를 다른 worktree로 옮기면 이전 worktree의 리뷰어를 재사용했다.
    → 재사용 전 git 루트 비교, 다르면 이전 pane을 닫고 새로 띄움.
+6. **opencode 브리핑의 worktree 경로가 깨짐**
+   opencode는 긴 줄을 강제 줄바꿈하고 오른쪽 안내 패널 글자가 같은 줄에 섞인다.
+   → 공백 3칸 이상 뒤는 잘라내고, 경로는 `git worktree list`와 대조해 판별.
+7. **확인 불가인데 CHANGES로 전송**
+   요청을 못 찾았을 뿐 코드 문제가 없는데도 작성 agent에 리뷰를 보냈다. → 판정 규칙 수정.
 
 ## 알려진 제약
 
 - **시작 화면도 `idle`로 보고됨**: Cursor의 폴더 신뢰 확인, Codex의 업데이트 안내·훅 검토 화면에 있을 때도
   herdr가 `idle`로 보고해서, 리뷰 결과가 그 화면에 입력될 수 있다(테스트에서 Cursor, Codex 모두 재현).
   작업을 마친 agent에서 누르는 실제 사용에서는 발생하지 않는다.
+- **브리핑 턴**: 리뷰할 때마다 작성 agent 대화에 브리핑 요청 한 턴이 남고 10~30초가 더 걸린다.
+- **브리핑 추출은 화면 텍스트 기반**: agent TUI가 크게 바뀌면 추출이 실패할 수 있다. 실패하면 대화 기록으로 대체하므로 리뷰는 계속된다.
 - **리뷰어 권한 모드**: 평소 Claude Code 설정이 auto mode면 리뷰어도 auto mode로 뜬다.
   "다른 파일 수정 금지"는 프롬프트 지시일 뿐 권한으로 막혀 있지 않다.
 - **재시도 중복 가능성**: `agent_prompt_stalled`인데 실제로는 입력창에 텍스트가 남아 있었다면
