@@ -1,0 +1,12 @@
+id = "rkdgusrnrlrl.claude-review"
+name = "Claude Review"
+version = "0.1.0"
+min_herdr_version = "0.9.3"
+description = "Review a coding agent's work (Cursor, Codex, opencode) with Claude Code and send the findings back"
+platforms = ["linux", "macos"]
+
+[[actions]]
+id = "review"
+title = "Review agent changes with Claude Code"
+contexts = ["workspace"]
+command = ["python3", "review.py"]
