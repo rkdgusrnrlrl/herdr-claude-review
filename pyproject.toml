@@ -1,0 +1,36 @@
+# 개발 도구 설정만 둔다. 플러그인 실행은 herdr가 `python3 review.py`로 하고 표준 라이브러리만 쓴다.
+[project]
+name = "herdr-claude-review"
+# 패키지로 배포하지 않는다. 플러그인 버전의 정본은 herdr-plugin.toml이다.
+version = "0.0.0"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.16"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["review"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# review.py는 패키지가 아니라 저장소 루트의 스크립트라서 루트를 import 경로에 둔다.
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "PLW"]
+ignore = [
+    "E501",     # 줄 길이는 포매터가 맡는다
+    "RUF001",   # 한글 문자열·주석의 전각 문장부호를 모호한 문자로 잡는다
+    "RUF002",
+    "RUF003",
+]
+

@@ -10,6 +10,8 @@ conversation is saved to a file the reviewer only searches when the briefing fal
 
 Invoked by herdr as the `review` plugin action (default key: prefix+a).
 """
+
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -24,7 +26,7 @@ HERDR = os.environ.get("HERDR_BIN_PATH", "herdr")
 STATE_DIR = os.environ.get("HERDR_PLUGIN_STATE_DIR", "/tmp/herdr-claude-review")
 CONFIG_DIR = os.environ.get("HERDR_PLUGIN_CONFIG_DIR", "")
 
-REVIEW_TIMEOUT_MS = int(os.environ.get("CLAUDE_REVIEW_TIMEOUT_MS", 15 * 60 * 1000))
+REVIEW_TIMEOUT_MS = int(os.environ.get("CLAUDE_REVIEW_TIMEOUT_MS", str(15 * 60 * 1000)))
 BRIEF_TIMEOUT_MS = 3 * 60 * 1000
 START_TIMEOUT_MS = 60 * 1000
 USER_ANSWER_TIMEOUT_MS = 5 * 60 * 1000
@@ -37,7 +39,14 @@ BRIEF_START = "<<<REVIEW-BRIEF"
 BRIEF_END = "REVIEW-BRIEF>>>"
 BRIEF_PLACEHOLDER = "<사용자가 처음 요청한 문장 그대로>"
 WORKTREE_LABEL = "작업한 worktree 경로:"
-BRIEF_LABELS = ("brief-id:", "요청 원문:", "목표/완료 기준:", WORKTREE_LABEL, "수정한 파일:", "하지 않은 것/남은 것:")
+BRIEF_LABELS = (
+    "brief-id:",
+    "요청 원문:",
+    "목표/완료 기준:",
+    WORKTREE_LABEL,
+    "수정한 파일:",
+    "하지 않은 것/남은 것:",
+)
 
 BRIEF_PROMPT = f"""\
 코드 리뷰어에게 넘길 브리핑이 필요해. 파일 수정이나 명령 실행은 하지 말고,
@@ -108,7 +117,7 @@ class HerdrError(Exception):
 
 
 def herdr(*args, check=True):
-    proc = subprocess.run([HERDR, *args], capture_output=True, text=True)
+    proc = subprocess.run([HERDR, *args], capture_output=True, text=True, check=False)
     out = proc.stdout.strip()
     if proc.returncode != 0:
         if not check:
@@ -161,12 +170,14 @@ def find_target_agent():
     if len(in_tab) == 1:
         return in_tab[0]
     if len(in_tab) > 1:
-        raise HerdrError("이 탭에 리뷰 대상 agent가 여러 개야. 리뷰할 pane에 포커스를 두고 다시 눌러줘.")
+        raise HerdrError(
+            "이 탭에 리뷰 대상 agent가 여러 개야. 리뷰할 pane에 포커스를 두고 다시 눌러줘."
+        )
     raise HerdrError(f"이 탭에서 리뷰 대상 agent({', '.join(TARGET_KINDS)})를 찾지 못했어.")
 
 
 def git(cwd, *args):
-    return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True)
+    return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, check=False)
 
 
 def git_root(cwd):
@@ -176,13 +187,24 @@ def git_root(cwd):
 
 def worktrees(root):
     out = git(root, "worktree", "list", "--porcelain").stdout
-    return [line[len("worktree "):] for line in out.splitlines() if line.startswith("worktree ")]
+    return [line[len("worktree ") :] for line in out.splitlines() if line.startswith("worktree ")]
 
 
 def read_pane(pane_id):
     proc = subprocess.run(
-        [HERDR, "agent", "read", pane_id, "--source", "recent-unwrapped", "--lines", str(CONVERSATION_LINES)],
-        capture_output=True, text=True,
+        [
+            HERDR,
+            "agent",
+            "read",
+            pane_id,
+            "--source",
+            "recent-unwrapped",
+            "--lines",
+            str(CONVERSATION_LINES),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
     )
     return proc.stdout if proc.returncode == 0 else ""
 
@@ -191,13 +213,16 @@ def extract_brief(text, nonce):
     """The agent's filled-in briefing block; the echoed prompt template is skipped."""
     # TUIs decorate lines with borders and bullets (┃, •, ⏺ ...), so match markers anywhere in a line.
     # Side panels (e.g. opencode's) share rows with the transcript after a wide gap; drop that part.
-    lines = [re.split(r"\s{3,}", line.strip().lstrip("┃│▌>•●⏺ ").strip())[0] for line in text.splitlines()]
+    lines = [
+        re.split(r"\s{3,}", line.strip().lstrip("┃│▌>•●⏺ ").strip())[0]
+        for line in text.splitlines()
+    ]
     found, block = None, None
     for line in lines:
         if BRIEF_START in line:
             block = []
         elif BRIEF_END in line and block is not None:
-            body = "\n".join(l for l in block if l)
+            body = "\n".join(b for b in block if b)
             if nonce in body and BRIEF_PLACEHOLDER not in body:
                 found = body
             block = None
@@ -234,8 +259,8 @@ def brief_worktree(brief, fallback_root):
     start = next((i for i, line in enumerate(lines) if line.startswith(WORKTREE_LABEL)), None)
     if start is None:
         return fallback_root
-    field = [lines[start][len(WORKTREE_LABEL):]]
-    for line in lines[start + 1:]:
+    field = [lines[start][len(WORKTREE_LABEL) :]]
+    for line in lines[start + 1 :]:
         if line.startswith(BRIEF_LABELS):
             break
         field.append(line)
@@ -262,42 +287,90 @@ def ensure_reviewer(name, target, root, work_dir):
         herdr("pane", "close", existing["pane_id"], check=False)
 
     pane = herdr(
-        "pane", "split", target["pane_id"],
-        "--direction", "right", "--cwd", root, "--no-focus",
+        "pane", "split", target["pane_id"], "--direction", "right", "--cwd", root, "--no-focus"
     )["pane"]["pane_id"]
     herdr("pane", "rename", pane, "claude review", check=False)
 
+    # Usually the folder-trust dialog; wait_until_ready lets the user answer it.
+    with contextlib.suppress(HerdrError):
+        herdr(
+            "agent",
+            "start",
+            name,
+            "--kind",
+            "claude",
+            "--pane",
+            pane,
+            "--timeout",
+            str(START_TIMEOUT_MS),
+            "--",
+            *reviewer_args(work_dir),
+        )
+    return get_agent(name)
+
+
+def reviewer_args(work_dir):
+    """Claude Code CLI arguments for the reviewer: permissions plus the user's claude-args file."""
     claude_args = [
-        "--add-dir", work_dir,
+        "--add-dir",
+        work_dir,
         "--allowedTools",
         f"Edit(/{work_dir}/**)",
-        "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
+        "Bash(git status:*)",
+        "Bash(git diff:*)",
+        "Bash(git log:*)",
+        "Bash(git show:*)",
         "Bash(git ls-files:*)",
     ]
     extra = os.path.join(CONFIG_DIR, "claude-args") if CONFIG_DIR else ""
     if extra and os.path.isfile(extra):
         with open(extra) as f:
             claude_args += [line.strip() for line in f if line.strip() and not line.startswith("#")]
-
-    try:
-        herdr(
-            "agent", "start", name, "--kind", "claude", "--pane", pane,
-            "--timeout", str(START_TIMEOUT_MS), "--", *claude_args,
-        )
-    except HerdrError:
-        pass  # Usually the folder-trust dialog; wait_until_ready lets the user answer it.
-    return get_agent(name)
+    return claude_args
 
 
 def wait_until_ready(name, reviewer):
     if reviewer.get("agent_status") in READY_STATES:
         return
-    notify("Claude Code 확인 필요", "리뷰 pane에서 질문에 답하면 리뷰를 이어서 진행해.", sound="request")
+    notify(
+        "Claude Code 확인 필요",
+        "리뷰 pane에서 질문에 답하면 리뷰를 이어서 진행해.",
+        sound="request",
+    )
     try:
-        herdr("agent", "wait", name, "--until", "idle", "--until", "done",
-              "--timeout", str(USER_ANSWER_TIMEOUT_MS))
-    except HerdrError:
-        raise HerdrError("Claude Code가 준비되지 않았어. 리뷰 pane을 확인하고 다시 눌러줘.")
+        herdr(
+            "agent",
+            "wait",
+            name,
+            "--until",
+            "idle",
+            "--until",
+            "done",
+            "--timeout",
+            str(USER_ANSWER_TIMEOUT_MS),
+        )
+    except HerdrError as e:
+        raise HerdrError("Claude Code가 준비되지 않았어. 리뷰 pane을 확인하고 다시 눌러줘.") from e
+
+
+def fresh_review_file(work_dir):
+    """Remove old review files and return a new, timestamped path.
+
+    A fresh file name per run: a reused reviewer otherwise assumes it already wrote the file.
+    """
+    for old in os.listdir(work_dir):
+        if old.startswith("review-") and old.endswith(".md"):
+            os.remove(os.path.join(work_dir, old))
+    return os.path.join(work_dir, f"review-{time.strftime('%Y%m%d-%H%M%S')}.md")
+
+
+def parse_review(review):
+    """(whether to send it to the authoring agent, the text to send) for a review file's content."""
+    first_line = review.splitlines()[0].strip() if review else ""
+    if first_line == "VERDICT: LGTM":
+        return False, ""
+    body = review.split("\n", 1)[1].strip() if first_line.startswith("VERDICT:") else review
+    return True, body
 
 
 def run():
@@ -317,12 +390,16 @@ def run():
     os.makedirs(work_dir, exist_ok=True)
 
     # One review at a time per target pane, so a double key press is a no-op.
-    lock = open(os.path.join(work_dir, "lock"), "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        raise HerdrError("이 pane의 리뷰가 이미 진행 중이야.")
+    with open(os.path.join(work_dir, "lock"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise HerdrError("이 pane의 리뷰가 이미 진행 중이야.") from None
+        review_locked(target, name, work_dir, process_root)
 
+
+def review_locked(target, name, work_dir, process_root):
+    kind = target["agent"]
     notify("Claude 리뷰 준비", f"{kind}에게 작업 브리핑을 요청하는 중")
     started = time.time()
     brief, conversation = request_brief(target, work_dir)
@@ -333,40 +410,43 @@ def run():
     reviewer = ensure_reviewer(name, target, root, work_dir)
     wait_until_ready(name, reviewer or {})
 
-    # A fresh file name per run: a reused reviewer otherwise assumes it already wrote the file.
-    for old in os.listdir(work_dir):
-        if old.startswith("review-") and old.endswith(".md"):
-            os.remove(os.path.join(work_dir, old))
-    review_file = os.path.join(work_dir, f"review-{time.strftime('%Y%m%d-%H%M%S')}.md")
-
+    review_file = fresh_review_file(work_dir)
     if brief:
         context = CONTEXT_WITH_BRIEF.format(brief=brief, conversation=conversation)
     else:
         context = CONTEXT_WITHOUT_BRIEF.format(conversation=conversation)
     notify("Claude 리뷰 시작", root + ("" if brief else " (브리핑 없음, 대화 기록으로 대신함)"))
     result = prompt_and_wait(
-        name, REVIEW_PROMPT.format(kind=kind, root=root, context=context, review_file=review_file),
+        name,
+        REVIEW_PROMPT.format(kind=kind, root=root, context=context, review_file=review_file),
         REVIEW_TIMEOUT_MS,
     )
-    status = (result.get("agent") or {}).get("agent_status") or (get_agent(name) or {}).get("agent_status")
+    status = (result.get("agent") or {}).get("agent_status") or (get_agent(name) or {}).get(
+        "agent_status"
+    )
     if status == "blocked":
-        raise HerdrError("리뷰 중 Claude Code가 권한 확인을 요청했어. 리뷰 pane에서 답해줘. 끝나면 다시 눌러서 결과를 보낼 수 있어.")
+        raise HerdrError(
+            "리뷰 중 Claude Code가 권한 확인을 요청했어. 리뷰 pane에서 답해줘. 끝나면 다시 눌러서 결과를 보낼 수 있어."
+        )
 
     if not os.path.exists(review_file):
         raise HerdrError("리뷰 파일이 만들어지지 않았어. 리뷰 pane을 확인해줘.")
     with open(review_file) as f:
         review = f.read().strip()
 
-    first_line = review.splitlines()[0].strip() if review else ""
     elapsed = int(time.time() - started)
-    if first_line == "VERDICT: LGTM":
-        notify("Claude 리뷰: 문제 없음", f"{elapsed}초 소요. {kind}에는 보내지 않았어.", sound="done")
+    send, body = parse_review(review)
+    if not send:
+        notify(
+            "Claude 리뷰: 문제 없음", f"{elapsed}초 소요. {kind}에는 보내지 않았어.", sound="done"
+        )
         return
 
-    body = review.split("\n", 1)[1].strip() if first_line.startswith("VERDICT:") else review
     target_now = get_agent(target["pane_id"]) or {}
     if target_now.get("agent_status") not in READY_STATES:
-        raise HerdrError(f"리뷰는 끝났지만 {kind}가 바쁜 상태라 보내지 않았어. 결과 파일: {review_file}")
+        raise HerdrError(
+            f"리뷰는 끝났지만 {kind}가 바쁜 상태라 보내지 않았어. 결과 파일: {review_file}"
+        )
     herdr("agent", "prompt", target["pane_id"], SEND_PREFIX + body)
     notify("Claude 리뷰 결과 전달", f"{elapsed}초 소요. {kind}가 반영을 시작했어.", sound="done")
 
