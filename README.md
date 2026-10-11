@@ -65,6 +65,8 @@ git clone https://github.com/rkdgusrnrlrl/herdr-claude-review.git
 herdr plugin link "$PWD/herdr-claude-review"
 ```
 
+코드를 고칠 때의 규칙과 검사(`./check.sh`)는 [AGENTS.md](AGENTS.md).
+
 ## 사용법
 
 1. 작성 agent가 작업을 마치면(사이드바 Done/idle) 그 pane에 포커스를 둔다
