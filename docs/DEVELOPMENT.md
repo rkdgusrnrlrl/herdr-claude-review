@@ -97,6 +97,8 @@ scratch 저장소에 Cursor / Codex / opencode / Claude Code를 실제로 띄워
 
 ## 테스트 중 발견해서 고친 문제
 
+아래 1~7번은 모두 `tests/test_review.py`에 회귀 테스트가 있다 (테스트 안의 `회귀 N` 주석).
+
 1. **신뢰 확인 직후 프롬프트 유실**
    Claude Code는 입력창이 텍스트를 받기 조금 전에 `idle`로 보고된다. 그 사이 보낸 프롬프트가 사라지고
    `agent_prompt_stalled`가 난다. → 3초 후 한 번 재시도.
