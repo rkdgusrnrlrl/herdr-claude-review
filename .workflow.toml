@@ -1,0 +1,19 @@
+harness_version = "0.2.0"
+# issue-harness 정책. 프리셋과 다른 값만 적는다.
+preset = "solo-agent"
+
+[repo]
+main_branch = "main"
+worktree_dir = "../{repo}-worktrees/{slug}"
+
+[hooks]
+post_start = ["scripts/wf-post-start.sh"]
+
+[docs]
+workflow = "docs/WORKFLOW.md"
+# 에이전트 지침의 정본은 AGENTS.md 다. CLAUDE.md 는 그걸 불러오기만 한다.
+agent_files = ["AGENTS.md"]
+
+[report]
+# 주간 상태 보고 Action 은 설치하지 않는다.
+action = false

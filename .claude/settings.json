@@ -20,6 +20,16 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v wf >/dev/null 2>&1 && wf status --brief --hook || echo 'issue-harness(wf)가 설치되지 않았다. 설치: https://github.com/rkdgusrnrlrl/issue-harness#설치'"
+          }
+        ]
+      }
     ]
   }
 }
