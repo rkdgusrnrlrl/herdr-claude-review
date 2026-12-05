@@ -59,19 +59,3 @@ herdr 플러그인. 코딩 agent(Cursor, Codex, opencode)가 끝낸 작업을 Cl
 
 - 요청과 관계없는 리팩터, 문서 정리를 함께 하지 않는다. 발견한 문제는 이슈로 남긴다.
 - 마켓플레이스 노출(GitHub 토픽 `herdr-plugin`)을 정하지 않는다. 사용자가 정한다.
-
-<!-- wf:begin agent v0.2.0 sha=602b05ee285b -->
-## 이슈·PR 관리 (issue-harness)
-
-자세한 규칙은 [`docs/WORKFLOW.md`](docs/WORKFLOW.md). 요점:
-
-- 세션 시작과 끝에 `wf status --brief`로 현황을 보고 경고부터 처리한다.
-- 착수·전환은 `wf issue start|pause|block|unblock|replace`로만 한다. 이 명령이 다루는 상태
-  라벨을 손으로 맞추지 않는다. 손으로 바꾸는 것은 PR 라벨(`PR:리뷰 중`·`PR:수정 중`·`PR:리뷰 완료`)과 merge 뒤 `상태:QA 대기`,
-  결정을 기다리던 막힘 이슈를 결정이 나온 뒤 되돌릴 때뿐이다.
-- 한 이슈 = 한 브랜치·worktree = 한 PR. 작업 중 발견한 다른 일은 새 이슈로 남긴다.
-- PR 본문은 모든 AC를 채웠을 때만 `Closes #N`, 아니면 `Refs #N`.
-- merge 뒤 AC를 다시 확인한다. 수동 확인이 남으면 `상태:QA 대기`, 아니면 닫는다.
-- 오래 머문 일은 `wf review`로 유지·닫기·올리기 중 하나를 결정한다.
-- merge와 이슈 종료는 사용자가 정한다. 명시적 요청 없이 merge하지 않는다.
-<!-- wf:end agent -->
