@@ -16,7 +16,7 @@ herdr 플러그인. 코딩 agent(Cursor, Codex, opencode)가 끝낸 작업을 Cl
 ## 어기면 깨지는 것
 
 - **main 체크아웃은 실사용 중인 플러그인이다.** `herdr plugin link`로 이 폴더가 연결돼 있어서 main에서
-  파일을 고치면 저장하는 순간 실제 `prefix+a`가 바뀐다. 개발은 반드시 worktree에서 한다.
+  파일을 고치면 저장하는 순간 실제 `prefix+a`가 바뀐다. 개발은 반드시 worktree(`~/Projects/home/tools/worktree create herdr-claude-review <type>/<slug>`)에서 한다.
 - **`review.py`는 python3 표준 라이브러리만 쓴다.** herdr가 venv 없이 `python3 review.py`로 실행한다.
   런타임 의존성을 추가하지 않는다. `pyproject.toml`의 `dev`(ruff, pytest)는 개발 도구일 뿐이다.
 - **public 저장소다.** 개인 홈 경로, 사용자 이름, 토큰, 실제 pane 대화 기록이나 리뷰 결과를 커밋하지 않는다.
@@ -46,7 +46,6 @@ herdr 플러그인. 코딩 agent(Cursor, Codex, opencode)가 끝낸 작업을 Cl
 ## 작업 방식
 
 - 새 worktree에서는 venv를 따로 만든다: `uv venv && uv pip install -e ".[dev]"`.
-  WSL에서 `which uv`가 `/mnt/c/`로 시작하면 Windows 것이라 잘못 부른 것이다.
 - 여러 군데를 건드리거나 구조가 바뀌는 일은 손대기 전에 접근법을 먼저 설명한다. 단순 수정은 바로 한다.
 - `review.py`의 주석·독스트링은 영어로 쓴다 (공개 플러그인이고 기존 코드가 영어다).
   사용자에게 보이는 알림 문구와 리뷰 결과는 한국어다.
